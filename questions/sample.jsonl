@@ -1,0 +1,5 @@
+{"id": "geo-1", "question": "What is the capital of France?", "gold": "Paris", "aliases": ["paris france"], "tags": ["geo"]}
+{"id": "geo-2", "question": "What is the capital of Japan?", "gold": "Tokyo", "aliases": ["tokyo japan"], "tags": ["geo"]}
+{"id": "sci-1", "question": "What is the chemical symbol for water?", "gold": "H2O", "aliases": ["h2o"], "tags": ["science"]}
+{"id": "sci-2", "question": "How many planets are in the Solar System?", "gold": "8", "aliases": ["eight"], "tags": ["science"]}
+{"id": "hist-1", "question": "In which year did the first humans land on the Moon?", "gold": "1969", "aliases": [], "tags": ["history"]}
