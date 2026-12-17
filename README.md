@@ -56,3 +56,10 @@ Each run writes two files under `results/` (gitignored):
 - `{run_id}.summary.json` — `total`, `accuracy`, `by_why`, `by_tags`, `failed_ids`
 
 Read the summary for accuracy and failure mix. Open the JSONL and filter `correct: false` to inspect predictions.
+
+
+Clean setup for my laptop usng .env 
+     
+     cd /home/jaspreet/Repos/Veridrift-eval
+    source .venv/bin/activate
+    python scripts/run_eval.py --questions questions/sample.jsonl --model openai/gpt-oss-20b
