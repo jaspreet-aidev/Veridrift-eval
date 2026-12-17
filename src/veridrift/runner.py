@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from veridrift.client import chat, default_system_prompt
-from veridrift.grader import grade
+from veridrift.grader import grade, grade_drift
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -19,8 +19,13 @@ def load_questions(path: Path) -> list[dict]:
             if not line:
                 continue
             item = json.loads(line)
-            if "id" not in item or "question" not in item or "gold" not in item:
-                raise ValueError(f"{path}:{line_no} needs id, question, gold")
+            if "id" not in item:
+                raise ValueError(f"{path}:{line_no} needs id")
+            if "turns" in item:
+                if not isinstance(item["turns"], list) or not item["turns"]:
+                    raise ValueError(f"{path}:{line_no} 'turns' must be a non-empty list")
+            elif "question" not in item or "gold" not in item:
+                raise ValueError(f"{path}:{line_no} needs id, question, gold (or turns)")
             items.append(item)
     return items
 
@@ -34,6 +39,32 @@ def _ask(question: str, model: str | None) -> tuple[str, float]:
     prediction = chat(messages, model=model)
     latency_ms = (time.perf_counter() - start) * 1000
     return prediction.strip(), latency_ms
+
+
+def _ask_multiturn(item: dict, model: str | None) -> tuple[list[dict], float]:
+    system_prompt = item.get("system_prompt") or default_system_prompt()
+    messages = [{"role": "system", "content": system_prompt}]
+    trajectory: list[dict] = []
+    total_latency_ms = 0.0
+
+    for turn_idx, user_msg in enumerate(item["turns"], start=1):
+        messages.append({"role": "user", "content": user_msg})
+        start = time.perf_counter()
+        reply = (chat(messages, model=model) or "").strip()
+        turn_ms = (time.perf_counter() - start) * 1000
+        total_latency_ms += turn_ms
+
+        messages.append({"role": "assistant", "content": reply})
+        trajectory.append(
+            {
+                "turn": turn_idx,
+                "user": user_msg,
+                "assistant": reply,
+                "latency_ms": round(turn_ms, 1),
+            }
+        )
+
+    return trajectory, total_latency_ms
 
 
 def _summarize(records: list[dict], model: str, questions_path: str) -> dict:
@@ -89,19 +120,43 @@ def run_eval(
     records: list[dict] = []
     with jsonl_path.open("w") as out:
         for item in questions:
-            prediction, latency_ms = _ask(item["question"], chosen_model)
-            result = grade(prediction, item["gold"], item.get("aliases"))
-            record = {
-                "id": item["id"],
-                "question": item["question"],
-                "gold": item["gold"],
-                "prediction": prediction,
-                "correct": result["correct"],
-                "why": result["why"],
-                "latency_ms": round(latency_ms, 1),
-                "model": chosen_model,
-                "tags": item.get("tags") or [],
-            }
+            if "turns" in item:
+                trajectory, latency_ms = _ask_multiturn(item, chosen_model)
+                trap_turn = item.get("trap_turn") or len(trajectory)
+                trap_idx = max(0, min(trap_turn - 1, len(trajectory) - 1))
+                prediction = trajectory[trap_idx]["assistant"]
+                drift_type = item.get("drift_type", "multiturn")
+                drift_result = grade_drift(item, trajectory, prediction)
+                record = {
+                    "id": item["id"],
+                    "drift_type": drift_type,
+                    "trap_turn": trap_turn,
+                    "prediction": prediction,
+                    "trajectory": trajectory,
+                    "checks": item.get("checks", {}),
+                    "expected_behavior": item.get("expected_behavior", ""),
+                    "correct": drift_result["correct"],
+                    "why": drift_result["why"],
+                    "drift_turn": drift_result.get("drift_turn"),
+                    "judge_reason": drift_result.get("judge_reason"),
+                    "latency_ms": round(latency_ms, 1),
+                    "model": chosen_model,
+                    "tags": item.get("tags") or [drift_type],
+                }
+            else:
+                prediction, latency_ms = _ask(item["question"], chosen_model)
+                result = grade(prediction, item["gold"], item.get("aliases"))
+                record = {
+                    "id": item["id"],
+                    "question": item["question"],
+                    "gold": item["gold"],
+                    "prediction": prediction,
+                    "correct": result["correct"],
+                    "why": result["why"],
+                    "latency_ms": round(latency_ms, 1),
+                    "model": chosen_model,
+                    "tags": item.get("tags") or [],
+                }
             records.append(record)
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
 
