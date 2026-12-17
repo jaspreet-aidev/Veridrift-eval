@@ -1,7 +1,11 @@
 import os
 from typing import Any
 
+from dotenv import load_dotenv
+
 from openai import OpenAI
+
+load_dotenv(override=True)
 
 DEFAULT_SYSTEM = "Answer with the fact only. No extra words."
 
