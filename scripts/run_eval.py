@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env", override=True)
 sys.path.insert(0, str(ROOT / "src"))
@@ -16,6 +18,7 @@ def main() -> None:
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description="Run Veridrift questions against an OpenAI-compatible model.")
     parser.add_argument(
+        
         "--questions",
         type=Path,
         default=ROOT / "questions" / "sample.jsonl",
