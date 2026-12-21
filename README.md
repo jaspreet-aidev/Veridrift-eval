@@ -30,11 +30,13 @@ cd Veridrift-eval
 
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt   # or: pip install -e .  (installs the veridrift-eval command)
 
 cp .env.example .env
 # Add OPENAI_API_KEY, OPENAI_BASE_URL (optional), MODEL, and JUDGE_MODEL in .env
 ```
+
+> Installed via `pip install -e .`? Use `veridrift-eval` anywhere instead of `python3 scripts/run_eval.py` (identical flags).
 
 ### Run the Multi-Turn Drift Suite
 ```bash
