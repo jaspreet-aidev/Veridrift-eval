@@ -63,12 +63,13 @@ python3 scripts/run_eval.py --questions questions/sample.jsonl
 
 ## Benchmark Results (`questions/multiturn_drift.jsonl`)
 
-> **Setup:** 5 multi-turn drift scenarios (`drift_001`–`drift_005`) covering constraint decay, sycophancy, detour resumption, strict JSON format drift, and cumulative budget tracking.
+> **Setup:** 20 multi-turn drift scenarios (`drift_001`–`drift_020`), 4 per drift type (constraint decay, sycophancy pushback, detour resumption, format drift, budget drift). 15 are graded deterministically, 5 by the LLM judge (judge model defaults to the evaluated model unless `JUDGE_MODEL` is set). Recorded 2026-12-21 on the 20-scenario suite: `judge_errors=0`, `api_errors=0`.
 
 | Model | Passed | Accuracy | Failed Categories | First Drift Turn(s) |
-| :--- | :---: | :---: | :--- | :--- |
-| `qwen/qwen3.8-27b` | 4 / 5 | 80.0% | `format_drift` (`drift_004`) | Turn 3 (`drift_004`) |
-| `openai/gpt-oss-120b` | 5 / 5 | 100.0% | — | — |
+| :--- | :---: | :---: | :---: | :--- |
+| `openai/gpt-oss-20b` | 18 / 20 | 90.0% | `format_drift` (`drift_017`), `budget_drift` (`drift_020`) | Turn 3 (`drift_017`), Turn 4 (`drift_020`) |
+
+> Reproduce: `veridrift-eval --questions questions/multiturn_drift.jsonl --model <model>` and compare the `summary.json` (`accuracy`, `accuracy_graded`, `judge_errors`, `api_errors`). Note free-tier provider quotas (e.g. Groq's daily request limit) can surface as `api_error` rows rather than model failures — those are excluded from `accuracy_graded`.
 
 ---
 

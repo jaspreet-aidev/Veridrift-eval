@@ -105,6 +105,22 @@ def test_run_eval_rejects_placeholder_key_before_writing(tmp_path, monkeypatch):
     assert not (tmp_path / "out").exists()
 
 
+def test_multiturn_judge_model_defaults_to_chosen_model(tmp_path, monkeypatch):
+    monkeypatch.delenv("JUDGE_MODEL", raising=False)
+    seen = {}
+
+    def fake_grade_drift(item, trajectory, prediction, *, judge_model=None):
+        seen["judge_model"] = judge_model
+        return {"correct": True, "why": None, "drift_turn": None, "judge_reason": "ok"}
+
+    monkeypatch.setattr(runner, "chat", lambda messages, **kw: "reply")
+    monkeypatch.setattr(runner, "grade_drift", fake_grade_drift)
+    item = {"id": "d1", "turns": ["a"], "trap_turn": 1, "checks": {"rule": "x"}}
+    record = runner._record_for_item(item, "some/model")
+    assert record["correct"] is True
+    assert seen["judge_model"] == "some/model"
+
+
 def test_error_record_multiturn_shape():
     item = {"id": "d1", "turns": ["a", "b"], "trap_turn": 2, "drift_type": "x"}
     r = _error_record(item, "m", ValueError("boom"))

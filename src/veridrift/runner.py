@@ -115,7 +115,11 @@ def _record_for_item(item: dict, chosen_model: str) -> dict:
         trap_idx = max(0, min(trap_turn - 1, len(trajectory) - 1))
         prediction = trajectory[trap_idx]["assistant"]
         drift_type = item.get("drift_type", "multiturn")
-        drift_result = grade_drift(item, trajectory, prediction)
+        # Judge defaults to the agent's model on the same endpoint unless
+        # JUDGE_MODEL is set explicitly (avoids hardcoded cross-provider defaults).
+        drift_result = grade_drift(
+            item, trajectory, prediction, judge_model=os.environ.get("JUDGE_MODEL") or chosen_model
+        )
         return {
             "id": item["id"],
             "drift_type": drift_type,
