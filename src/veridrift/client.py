@@ -7,8 +7,14 @@ DEFAULT_SYSTEM = "Answer with the fact only. No extra words."
 
 
 def _client() -> OpenAI:
+    api_key = os.environ.get("OPENAI_API_KEY") or ""
+    if not api_key or api_key == "your_groq_api_key_here":
+        raise RuntimeError(
+            "OPENAI_API_KEY is missing or still the .env.example placeholder. "
+            "Put your real Groq/OpenAI key in .env (see .env.example), then re-run."
+        )
     return OpenAI(
-        api_key=os.environ.get("OPENAI_API_KEY"),
+        api_key=api_key,
         base_url=os.environ.get("OPENAI_BASE_URL") or None,
     )
 

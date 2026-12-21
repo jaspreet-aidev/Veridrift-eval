@@ -1,0 +1,7 @@
+{
+  "plugins": {
+    "spacefast": {
+      "enabled": true
+    }
+  }
+}
