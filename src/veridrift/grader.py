@@ -13,7 +13,11 @@ _REFUSAL = re.compile(
 
 def normalize(text: str) -> str:
     text = text.strip().lower()
+    # Protect decimal points between digits ("1.5" must not collapse to "15"),
+    # strip all other punctuation, then restore them.
+    text = re.sub(r"(\d)\.(\d)", lambda m: m.group(1) + "\x00" + m.group(2), text)
     text = text.translate(str.maketrans("", "", string.punctuation))
+    text = text.replace("\x00", ".")
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -28,10 +32,12 @@ def grade(prediction: str, gold: str, aliases: list[str] | None = None) -> dict:
 
     if not pred_norm:
         why = "empty"
+    elif any(g and g in pred_norm for g in gold_norms):
+        # Gold present in a longer answer is a format issue even if the
+        # prediction also contains refusal-ish wording.
+        why = "format"
     elif _REFUSAL.search(prediction):
         why = "refusal"
-    elif any(g and g in pred_norm for g in gold_norms):
-        why = "format"
     else:
         why = "mismatch"
 
