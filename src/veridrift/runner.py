@@ -87,12 +87,18 @@ def _summarize(records: list[dict], model: str, questions_path: str) -> dict:
         }
         for tag in sorted(tag_totals)
     }
+    n_judge_errors = why_counts.get("judge_error", 0)
+    n_graded = total - n_judge_errors
     return {
         "model": model,
         "questions": questions_path,
         "total": total,
         "correct": n_correct,
         "accuracy": (n_correct / total) if total else 0.0,
+        # judge_error rows are grader failures, not model failures: surface
+        # them separately and give the accuracy over successfully graded rows.
+        "judge_errors": n_judge_errors,
+        "accuracy_graded": (n_correct / n_graded) if n_graded else 0.0,
         "by_why": dict(why_counts),
         "by_tags": by_tags,
         "failed_ids": [r["id"] for r in records if not r["correct"]],
