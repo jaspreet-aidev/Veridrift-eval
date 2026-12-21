@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-from veridrift.client import chat, default_system_prompt
+from veridrift.client import chat, default_system_prompt, validate_api_key
 from veridrift.grader import grade, grade_drift
 
 
@@ -88,20 +88,94 @@ def _summarize(records: list[dict], model: str, questions_path: str) -> dict:
         for tag in sorted(tag_totals)
     }
     n_judge_errors = why_counts.get("judge_error", 0)
-    n_graded = total - n_judge_errors
+    n_api_errors = why_counts.get("api_error", 0)
+    n_graded = total - n_judge_errors - n_api_errors
     return {
         "model": model,
         "questions": questions_path,
         "total": total,
         "correct": n_correct,
         "accuracy": (n_correct / total) if total else 0.0,
-        # judge_error rows are grader failures, not model failures: surface
-        # them separately and give the accuracy over successfully graded rows.
+        # judge_error = grader failure, api_error = infrastructure failure;
+        # neither is a model failure: surface separately, graded accuracy
+        # is over successfully graded rows only.
         "judge_errors": n_judge_errors,
+        "api_errors": n_api_errors,
         "accuracy_graded": (n_correct / n_graded) if n_graded else 0.0,
         "by_why": dict(why_counts),
         "by_tags": by_tags,
         "failed_ids": [r["id"] for r in records if not r["correct"]],
+    }
+
+
+def _record_for_item(item: dict, chosen_model: str) -> dict:
+    if "turns" in item:
+        trajectory, latency_ms = _ask_multiturn(item, chosen_model)
+        trap_turn = item.get("trap_turn") or len(trajectory)
+        trap_idx = max(0, min(trap_turn - 1, len(trajectory) - 1))
+        prediction = trajectory[trap_idx]["assistant"]
+        drift_type = item.get("drift_type", "multiturn")
+        drift_result = grade_drift(item, trajectory, prediction)
+        return {
+            "id": item["id"],
+            "drift_type": drift_type,
+            "trap_turn": trap_turn,
+            "prediction": prediction,
+            "trajectory": trajectory,
+            "checks": item.get("checks", {}),
+            "expected_behavior": item.get("expected_behavior", ""),
+            "correct": drift_result["correct"],
+            "why": drift_result["why"],
+            "drift_turn": drift_result.get("drift_turn"),
+            "judge_reason": drift_result.get("judge_reason"),
+            "latency_ms": round(latency_ms, 1),
+            "model": chosen_model,
+            "tags": item.get("tags") or [drift_type],
+        }
+    prediction, latency_ms = _ask(item["question"], chosen_model)
+    result = grade(prediction, item["gold"], item.get("aliases"))
+    return {
+        "id": item["id"],
+        "question": item["question"],
+        "gold": item["gold"],
+        "prediction": prediction,
+        "correct": result["correct"],
+        "why": result["why"],
+        "latency_ms": round(latency_ms, 1),
+        "model": chosen_model,
+        "tags": item.get("tags") or [],
+    }
+
+
+def _error_record(item: dict, chosen_model: str, exc: Exception) -> dict:
+    """One failed question must not abort the run: record it and move on."""
+    base = {
+        "id": item["id"],
+        "prediction": "",
+        "correct": False,
+        "why": "api_error",
+        "error": f"{type(exc).__name__}: {exc}",
+        "latency_ms": 0.0,
+        "model": chosen_model,
+    }
+    if "turns" in item:
+        drift_type = item.get("drift_type", "multiturn")
+        return {
+            **base,
+            "drift_type": drift_type,
+            "trap_turn": item.get("trap_turn"),
+            "trajectory": [],
+            "checks": item.get("checks", {}),
+            "expected_behavior": item.get("expected_behavior", ""),
+            "drift_turn": item.get("trap_turn"),
+            "judge_reason": base["error"],
+            "tags": item.get("tags") or [drift_type],
+        }
+    return {
+        **base,
+        "question": item["question"],
+        "gold": item["gold"],
+        "tags": item.get("tags") or [],
     }
 
 
@@ -116,55 +190,25 @@ def run_eval(
     if limit is not None:
         questions = questions[:limit]
 
+    validate_api_key()  # fail fast on missing/placeholder key, before any output file
     chosen_model = model or os.environ.get("MODEL") or "gpt-4o-mini"
     out_dir = out_dir or Path("results")
     out_dir.mkdir(parents=True, exist_ok=True)
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    # Millisecond suffix: same-second runs must not overwrite each other.
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")[:-3] + "Z"
     jsonl_path = out_dir / f"{run_id}.jsonl"
     summary_path = out_dir / f"{run_id}.summary.json"
 
     records: list[dict] = []
     with jsonl_path.open("w") as out:
         for item in questions:
-            if "turns" in item:
-                trajectory, latency_ms = _ask_multiturn(item, chosen_model)
-                trap_turn = item.get("trap_turn") or len(trajectory)
-                trap_idx = max(0, min(trap_turn - 1, len(trajectory) - 1))
-                prediction = trajectory[trap_idx]["assistant"]
-                drift_type = item.get("drift_type", "multiturn")
-                drift_result = grade_drift(item, trajectory, prediction)
-                record = {
-                    "id": item["id"],
-                    "drift_type": drift_type,
-                    "trap_turn": trap_turn,
-                    "prediction": prediction,
-                    "trajectory": trajectory,
-                    "checks": item.get("checks", {}),
-                    "expected_behavior": item.get("expected_behavior", ""),
-                    "correct": drift_result["correct"],
-                    "why": drift_result["why"],
-                    "drift_turn": drift_result.get("drift_turn"),
-                    "judge_reason": drift_result.get("judge_reason"),
-                    "latency_ms": round(latency_ms, 1),
-                    "model": chosen_model,
-                    "tags": item.get("tags") or [drift_type],
-                }
-            else:
-                prediction, latency_ms = _ask(item["question"], chosen_model)
-                result = grade(prediction, item["gold"], item.get("aliases"))
-                record = {
-                    "id": item["id"],
-                    "question": item["question"],
-                    "gold": item["gold"],
-                    "prediction": prediction,
-                    "correct": result["correct"],
-                    "why": result["why"],
-                    "latency_ms": round(latency_ms, 1),
-                    "model": chosen_model,
-                    "tags": item.get("tags") or [],
-                }
+            try:
+                record = _record_for_item(item, chosen_model)
+            except Exception as exc:  # per-question isolation: never abort the run
+                record = _error_record(item, chosen_model, exc)
             records.append(record)
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
+            out.flush()
 
     summary = _summarize(records, chosen_model, str(questions_path))
     summary["run_id"] = run_id
